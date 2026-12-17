@@ -636,6 +636,53 @@
     font-size: 13px;
     margin: 8px 2px;
   }
+  .app.auth {
+    display: block;
+  }
+  .app.auth .side,
+  .nav[hidden] {
+    display: none;
+  }
+  .app.auth main {
+    max-width: 420px;
+    margin: 0 auto;
+    padding: 24px 0 48px;
+  }
+  .authform {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .authform label {
+    display: grid;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .authform input {
+    font-weight: 400;
+  }
+  .authform .btn {
+    margin-top: 4px;
+    padding: 11px 18px;
+  }
+  .autherr {
+    color: var(--bad);
+    font-size: 13.5px;
+  }
+  .autherr:empty {
+    display: none;
+  }
+  .authok {
+    color: var(--ok);
+    font-size: 13.5px;
+    margin-top: 10px;
+  }
+  .authalt {
+    text-align: center;
+    margin-top: 16px;
+    font-size: 14px;
+  }
   @media (prefers-reduced-motion: reduce) {
     .bar i {
       transition: none;
@@ -857,12 +904,52 @@
     ],
   };
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  let D;
+  /* ---------- Akun (disimpan di browser ini) ---------- */
+  const ACCKEY = "sia_usd_akun_v1",
+    SESKEY = "sia_usd_sesi_v1";
+  let ACC = {},
+    USER = null;
   try {
-    const s = localStorage.getItem(KEY);
-    D = s ? JSON.parse(s) : clone(SAMPLE);
-  } catch (e) {
-    D = clone(SAMPLE);
+    ACC = JSON.parse(localStorage.getItem(ACCKEY) || "{}") || {};
+    USER = localStorage.getItem(SESKEY);
+  } catch (e) {}
+  if (!USER || !Object.hasOwn(ACC, USER)) USER = null;
+  let authView = Object.keys(ACC).length ? "masuk" : "daftar",
+    authMsg = "";
+  const dataKey = () => (USER === SAMPLE.profil.nim ? KEY : KEY + ":" + USER);
+  function initialData() {
+    if (!USER || USER === SAMPLE.profil.nim) return clone(SAMPLE);
+    const a = ACC[USER],
+      profil = {};
+    Object.keys(SAMPLE.profil).forEach((k) => (profil[k] = ""));
+    Object.assign(profil, { nama: a.nama, nim: USER, email: a.email });
+    return {
+      isSample: false,
+      profil,
+      ringkas: { ipk: "", sks: "", ips: "" },
+      kkmTotal: { tagihan: "", bayar: "" },
+      jadwal: [], krs: [], nilai: [], semester: [], keuangan: [],
+      uts: [], pengumuman: [], poin: [], pustaka: [],
+    };
+  }
+  let D;
+  function loadData() {
+    try {
+      const s = USER && localStorage.getItem(dataKey());
+      D = s ? JSON.parse(s) : initialData();
+    } catch (e) {
+      D = initialData();
+    }
+  }
+  loadData();
+  async function hashPw(salt, pw) {
+    const b = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(salt + ":" + pw),
+    );
+    return [...new Uint8Array(b)]
+      .map((x) => x.toString(16).padStart(2, "0"))
+      .join("");
   }
   let FAV;
   try {
@@ -876,7 +963,7 @@
   }
   const save = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(D));
+      localStorage.setItem(dataKey(), JSON.stringify(D));
     } catch (e) {}
   };
   const saveFav = () => {
@@ -1327,7 +1414,7 @@
     tabScreen("kegiatan", "Kegiatan Kemahasiswaan", "Cari kegiatan...");
   S.profil = () => {
     const items = M.filter((m) => m.tab === "profil");
-    return `${topbar("Profil")}<div class="card" style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><img src="${LOGO}" alt="" width="44"><div style="min-width:0"><b>${esc(D.profil.nama)}</b><div class="sub">${esc(D.profil.nim)} · ${esc(D.profil.prodi)}</div></div></div>${sampleBanner()}${searchBox("Cari menu profil...")}${menuList(q ? items.filter((m) => m.label.toLowerCase().includes(q.toLowerCase())) : items)}`;
+    return `${topbar("Profil")}<div class="card" style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><img src="${LOGO}" alt="" width="44"><div style="min-width:0"><b>${esc(D.profil.nama)}</b><div class="sub">${esc(D.profil.nim)} · ${esc(D.profil.prodi)}</div></div></div>${sampleBanner()}${searchBox("Cari menu profil...")}${menuList(q ? items.filter((m) => m.label.toLowerCase().includes(q.toLowerCase())) : items)}<button class="btn dng" id="keluar" style="margin-top:16px">Keluar</button>`;
   };
   S.biodata = () =>
     `${topbar("Biodata", "profil")}<div class="card kv" style="padding:0">${[
@@ -1963,8 +2050,90 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn alt" id="copy">Salin data</button><button class="btn" id="apply">Terapkan</button><button class="btn dng" id="reset">Kembalikan data awal</button></div><div class="note" id="msg" aria-live="polite"></div>`;
   };
 
+  /* ---------- Daftar & masuk ---------- */
+  function authScreen() {
+    const reg = authView === "daftar";
+    const f = (label, name, type, ac, extra = "") =>
+      `<label>${label}<input name="${name}" type="${type}" autocomplete="${ac}" required ${extra}></label>`;
+    return `${hero()}<div class="card"><h1 class="greet">${reg ? "Daftar akun" : "Masuk"}</h1>
+      <div class="sub">${reg ? "Buat akun dulu untuk mulai memakai SIA Kemahasiswaan." : "Masuk dengan NIM dan kata sandi yang sudah kamu daftarkan."}</div>
+      ${authMsg ? `<div class="authok" role="status">${esc(authMsg)}</div>` : ""}
+      <form class="authform" data-auth="${authView}">
+        ${reg ? f("Nama lengkap", "nama", "text", "name") : ""}
+        ${f("NIM", "nim", "text", "username", 'inputmode="numeric"')}
+        ${reg ? f("Email student", "email", "email", "email") : ""}
+        ${f("Kata sandi" + (reg ? " (minimal 6 karakter)" : ""), "pw", "password", reg ? "new-password" : "current-password", reg ? 'minlength="6"' : "")}
+        ${reg ? f("Ulangi kata sandi", "pw2", "password", "new-password") : ""}
+        <div class="autherr" id="autherr" role="alert"></div>
+        <button class="btn" type="submit">${reg ? "Daftar" : "Masuk"}</button>
+      </form>
+      <div class="authalt">${reg ? "Sudah punya akun?" : "Belum punya akun?"} <button class="link" data-auth-go="${reg ? "masuk" : "daftar"}">${reg ? "Masuk" : "Daftar akun"}</button></div>
+    </div><p class="note">Prototype: akun hanya tersimpan di browser ini. Jangan pakai kata sandi SIA asli.</p>`;
+  }
+  document.addEventListener("click", (e) => {
+    const sw = e.target.closest("[data-auth-go]");
+    if (sw) {
+      authView = sw.dataset.authGo;
+      authMsg = "";
+      render();
+    } else if (e.target.closest("#keluar")) {
+      try {
+        localStorage.removeItem(SESKEY);
+      } catch (x) {}
+      USER = null;
+      authView = "masuk";
+      authMsg = "";
+      loadData();
+      go("home");
+    }
+  });
+  document.addEventListener("submit", async (e) => {
+    if (!e.target.matches("[data-auth]")) return;
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target)),
+      nim = v.nim.trim();
+    const err = (m) => (document.getElementById("autherr").textContent = m);
+    try {
+      if (e.target.dataset.auth === "daftar") {
+        if (!v.nama.trim()) return err("Nama belum diisi.");
+        if (!/^\d{5,15}$/.test(nim)) return err("NIM harus berupa angka (5-15 digit).");
+        if (Object.hasOwn(ACC, nim)) return err("NIM ini sudah terdaftar. Silakan masuk.");
+        if (v.pw !== v.pw2) return err("Ulangi kata sandi belum sama.");
+        const salt = [...crypto.getRandomValues(new Uint8Array(16))].join("-");
+        const next = {
+          ...ACC,
+          [nim]: { nama: v.nama.trim(), email: v.email.trim(), salt, hash: await hashPw(salt, v.pw) },
+        };
+        localStorage.setItem(ACCKEY, JSON.stringify(next));
+        ACC = next;
+        authView = "masuk";
+        authMsg = "Akun berhasil dibuat. Silakan masuk.";
+        render();
+      } else {
+        const a = Object.hasOwn(ACC, nim) && ACC[nim];
+        if (!a || a.hash !== (await hashPw(a.salt, v.pw)))
+          return err("NIM atau kata sandi salah.");
+        localStorage.setItem(SESKEY, nim);
+        USER = nim;
+        authMsg = "";
+        loadData();
+        go("home");
+      }
+    } catch (x) {
+      err("Browser ini tidak bisa menyimpan akun. Coba tanpa mode privat.");
+    }
+  });
+
   /* ---------- Render & event ---------- */
   function render() {
+    document.querySelector(".app").classList.toggle("auth", !USER);
+    document.getElementById("nav").hidden = !USER;
+    if (!USER) {
+      document.getElementById("side").innerHTML = "";
+      document.getElementById("nav").innerHTML = "";
+      document.getElementById("main").innerHTML = authScreen();
+      return;
+    }
     const tab = tabOf(view);
     const nav = TABS.map(
       (t) =>
@@ -2092,7 +2261,7 @@
     }
     if (t.id === "reset") {
       if (t.dataset.sure) {
-        D = clone(SAMPLE);
+        D = initialData();
         save();
         render();
         document.getElementById("msg").textContent = "Data awal dikembalikan.";
